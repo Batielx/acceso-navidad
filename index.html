@@ -62,6 +62,11 @@
                       display:flex; align-items:center; justify-content:center; margin:0 auto 12px; font-size:42px; font-weight:800; }
   #resultado h2 { margin:0 0 8px; font-size:26px; color:#fff; }
   #resultado .nombre { font-size:20px; font-weight:700; }
+  #resultado .dni { display:inline-block; margin-top:10px; background:#fff; color:var(--texto); border-radius:10px;
+                    padding:8px 14px; font-size:13px; font-weight:600; }
+  #resultado .dni b { display:block; font-size:24px; font-weight:800; letter-spacing:.06em; }
+  #bLinterna { display:none; margin:10px 0 0; background:#fff; color:var(--granate); border:1px solid #DCCFD1; font-weight:600; }
+  #bLinterna.on { background:var(--oro); color:#3a2a00; border-color:var(--oro); }
   #resultado .detalle { font-size:15px; margin-top:6px; opacity:.95; }
   .ok { background:var(--verde); } .ko { background:var(--rojo); } .aviso { background:var(--naranja); }
   /* Pestañas del administrador */
@@ -159,10 +164,12 @@
   <div id="pEscaner" class="card" style="display:none">
     <div class="portero"><span>Portero: <b id="quien"></b></span><span>Apunta al código QR</span></div>
     <div id="lector"></div>
+    <button id="bLinterna" onclick="linterna()">🔦 Encender linterna</button>
     <div id="resultado">
       <div class="icono" id="rIcono"></div>
       <h2 id="rTitulo"></h2>
       <div class="nombre" id="rNombre"></div>
+      <div class="dni" id="rDni" style="display:none">Comprueba el DNI<b id="rDniNum"></b></div>
       <div class="detalle" id="rTexto"></div>
     </div>
     <button id="bSiguiente" onclick="siguiente()" style="display:none">Escanear siguiente</button>
@@ -229,6 +236,7 @@ function iniciarCamara() {
   lector = lector || new Html5Qrcode('lector');
   camara = true;
   lector.start({ facingMode:'environment' }, { fps:10, qrbox:240 }, leido)
+    .then(prepararLinterna)
     .catch(() => { camara = false; alert('No se pudo abrir la cámara. Revisa los permisos del navegador.'); });
 }
 
@@ -237,6 +245,53 @@ async function pararCamara() {
   camara = false;
   try { await lector.stop(); } catch (e) {}
   $('lector').style.display = 'none';
+  $('bLinterna').style.display = 'none';
+}
+
+// ----- Linterna (solo en móviles que lo permiten, normalmente Android) -----
+let linternaOn = false;
+function torch() {
+  try { const t = lector.getRunningTrackCameraCapabilities().torchFeature(); return t.isSupported() ? t : null; }
+  catch (e) { return null; }
+}
+async function prepararLinterna() {
+  const t = torch();
+  $('bLinterna').style.display = t ? 'block' : 'none';
+  if (t && linternaOn) { try { await t.apply(true); } catch (e) {} }
+  pintarLinterna();
+}
+async function linterna() {
+  const t = torch(); if (!t) return;
+  linternaOn = !linternaOn;
+  try { await t.apply(linternaOn); } catch (e) { linternaOn = false; }
+  pintarLinterna();
+}
+function pintarLinterna() {
+  $('bLinterna').classList.toggle('on', linternaOn);
+  $('bLinterna').textContent = linternaOn ? '🔦 Apagar linterna' : '🔦 Encender linterna';
+}
+
+// ----- Sonido -----
+let audio = null;
+function desbloquearAudio() {
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch (e) {}
+}
+document.addEventListener('pointerdown', desbloquearAudio);
+function pitido(veces, frecuencia) {
+  if (!audio) return;
+  const t0 = audio.currentTime;
+  for (let i = 0; i < veces; i++) {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'sine'; o.frequency.value = frecuencia;
+    const t = t0 + i * 0.22;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.18);
+  }
+}
+function avisar(resultado) {
+  if (resultado === 'PERMITIDO') { pitido(1, 1046); if (navigator.vibrate) navigator.vibrate(80); }
+  else { pitido(2, 330); if (navigator.vibrate) navigator.vibrate([120,60,120]); }
 }
 
 async function leido(texto) {
@@ -250,25 +305,28 @@ async function comprobar(codigo, metodo) {
   pintar('aviso', '…', 'Comprobando…', '', '');
   try {
     const r = await llamar({ accion:'validar', codigo:codigo, metodo:metodo });
-    if (r.resultado === 'PERMITIDO') pintar('ok', '✓', 'ACCESO PERMITIDO', r.nombre, metodo === 'MANUAL' ? 'Acceso manual registrado.' : '¡Bienvenido/a!');
-    else if (r.resultado === 'NO DE ALTA') pintar('ko', '✕', 'NO ESTÁ DE ALTA', r.nombre, r.mensaje);
-    else if (r.resultado === 'YA USADA') pintar('aviso', '!', 'ENTRADA YA UTILIZADA', r.nombre, r.mensaje);
+    if (r.resultado === 'PERMITIDO') pintar('ok', '✓', 'ACCESO PERMITIDO', r.nombre, metodo === 'MANUAL' ? 'Acceso manual registrado.' : '¡Bienvenido/a!', r.dni);
+    else if (r.resultado === 'NO DE ALTA') pintar('ko', '✕', 'NO ESTÁ DE ALTA', r.nombre, r.mensaje, r.dni);
+    else if (r.resultado === 'YA USADA') pintar('aviso', '!', 'ENTRADA YA UTILIZADA', r.nombre, r.mensaje, r.dni);
     else if (r.resultado) pintar('ko', '✕', 'QR NO VÁLIDO', '', r.mensaje);
     else pintar('aviso', '!', 'ERROR', '', r.mensaje || '');
-    if (navigator.vibrate) navigator.vibrate(r.resultado === 'PERMITIDO' ? 80 : [120,60,120]);
+    if (r.resultado) avisar(r.resultado);
   } catch (e) {
     if (e.message === 'sesion') return;
     pintar('aviso', '!', 'SIN CONEXIÓN', '', 'No se pudo comprobar. Vuelve a intentarlo.');
+    avisar('ERROR');
   }
   $('bSiguiente').style.display = 'block';
 }
 
-function pintar(clase, icono, titulo, nombre, texto) {
+function pintar(clase, icono, titulo, nombre, texto, dni) {
   const d = $('resultado');
   d.className = clase; d.style.display = 'block';
   $('rIcono').textContent = icono;
   $('rTitulo').textContent = titulo;
   $('rNombre').textContent = nombre || '';
+  $('rDni').style.display = dni ? 'inline-block' : 'none';
+  $('rDniNum').textContent = dni || '';
   $('rTexto').textContent = texto || '';
 }
 
