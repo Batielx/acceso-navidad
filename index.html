@@ -235,9 +235,24 @@ function iniciarCamara() {
   $('lector').style.display = 'block';
   lector = lector || new Html5Qrcode('lector');
   camara = true;
-  lector.start({ facingMode:'environment' }, { fps:10, qrbox:240 }, leido)
+  elegirCamara().then(cam => lector.start(cam, { fps:10, qrbox:240 }, leido))
     .then(prepararLinterna)
     .catch(() => { camara = false; alert('No se pudo abrir la cámara. Revisa los permisos del navegador.'); });
+}
+
+// Elige la cámara trasera principal (en Samsung y otros Android hay varias:
+// la principal es la que tiene flash y enfoca bien de cerca).
+let camaraElegida = null;
+async function elegirCamara() {
+  if (camaraElegida) return camaraElegida;
+  try {
+    const lista = await Html5Qrcode.getCameras();
+    const traseras = lista.filter(c => /back|rear|trasera|environment/i.test(c.label));
+    const principal = traseras.find(c => /camera2? 0\b/i.test(c.label))            // Android: cámara principal
+                   || traseras.find(c => /^(back camera|cámara trasera)$/i.test(c.label.trim())); // iPhone
+    camaraElegida = principal ? { deviceId: { exact: principal.id } } : { facingMode: 'environment' };
+  } catch (e) { camaraElegida = { facingMode: 'environment' }; }
+  return camaraElegida;
 }
 
 async function pararCamara() {
@@ -250,15 +265,32 @@ async function pararCamara() {
 
 // ----- Linterna (solo en móviles que lo permiten, normalmente Android) -----
 let linternaOn = false;
+// Acceso directo a la pista de vídeo, por si la librería no detecta el flash
+function pista() {
+  const v = document.querySelector('#lector video');
+  return v && v.srcObject ? v.srcObject.getVideoTracks()[0] : null;
+}
 function torch() {
-  try { const t = lector.getRunningTrackCameraCapabilities().torchFeature(); return t.isSupported() ? t : null; }
-  catch (e) { return null; }
+  try { const t = lector.getRunningTrackCameraCapabilities().torchFeature(); if (t.isSupported()) return t; } catch (e) {}
+  const p = pista();
+  if (p && p.getCapabilities && p.getCapabilities().torch)
+    return { apply: on => p.applyConstraints({ advanced: [{ torch: on }] }) };
+  return null;
 }
 async function prepararLinterna() {
-  const t = torch();
-  $('bLinterna').style.display = t ? 'block' : 'none';
-  if (t && linternaOn) { try { await t.apply(true); } catch (e) {} }
-  pintarLinterna();
+  // Algunos móviles tardan un momento en informar de que tienen flash: lo intentamos varias veces
+  for (const espera of [0, 400, 1200, 2500]) {
+    await new Promise(r => setTimeout(r, espera));
+    if (!camara) return;
+    const t = torch();
+    if (t) {
+      $('bLinterna').style.display = 'block';
+      if (linternaOn) { try { await t.apply(true); } catch (e) {} }
+      pintarLinterna();
+      return;
+    }
+  }
+  $('bLinterna').style.display = 'none';
 }
 async function linterna() {
   const t = torch(); if (!t) return;
