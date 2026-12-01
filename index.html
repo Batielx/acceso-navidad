@@ -64,6 +64,35 @@
   #resultado .nombre { font-size:20px; font-weight:700; }
   #resultado .detalle { font-size:15px; margin-top:6px; opacity:.95; }
   .ok { background:var(--verde); } .ko { background:var(--rojo); } .aviso { background:var(--naranja); }
+  /* Pestañas del administrador */
+  .tabs { display:none; gap:6px; background:#fff; border-radius:12px; padding:5px; margin-bottom:14px;
+          box-shadow:0 2px 10px rgba(110,21,36,.08); }
+  .tabs button { margin:0; padding:11px 6px; font-size:14px; background:transparent; color:var(--granate); font-weight:600; }
+  .tabs button.activa { background:var(--granate); color:#fff; }
+  .cifras { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px; }
+  .cifra { background:var(--fondo); border-radius:12px; padding:14px; }
+  .cifra b { display:block; font-size:30px; font-weight:800; color:var(--granate); line-height:1.1; }
+  .cifra span { font-size:13px; color:#6b5a5d; }
+  .cifra.verde b { color:var(--verde); } .cifra.roja b { color:var(--rojo); }
+  .barra { height:10px; background:#EFE3E5; border-radius:5px; overflow:hidden; margin:2px 0 6px; }
+  .barra i { display:block; height:100%; background:var(--verde); width:0; transition:width .4s; }
+  .lista { list-style:none; margin:0; padding:0; }
+  .lista li { display:flex; gap:10px; align-items:center; padding:11px 0; border-bottom:1px solid #F0E6E8; font-size:14px; }
+  .lista li:last-child { border-bottom:0; }
+  .punto { width:10px; height:10px; border-radius:50%; flex:none; }
+  .lista .quien { flex:1; min-width:0; }
+  .lista .quien b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .lista small { color:#8a6f73; }
+  .lista .h { font-size:13px; color:#8a6f73; white-space:nowrap; }
+  h3 { font-size:15px; color:var(--granate); margin:18px 0 4px; }
+  .persona { border:1px solid #EADDE0; border-radius:12px; padding:14px; margin-top:10px; }
+  .persona b { font-size:16px; }
+  .persona .datos { font-size:13px; color:#6b5a5d; margin:4px 0 8px; }
+  .chip { display:inline-block; font-size:12px; font-weight:700; padding:4px 9px; border-radius:20px; margin:0 4px 4px 0; }
+  .chip.si { background:#E3F3E7; color:var(--verde); } .chip.no { background:#FBE3E6; color:var(--rojo); }
+  .chip.usada { background:#FDEBD6; color:#A35400; }
+  .persona button { padding:11px; font-size:15px; margin-top:6px; }
+  .persona button:disabled { background:#CDBFC2; }
   footer { position:relative; z-index:1; text-align:center; font-size:12px; color:#8a6f73; padding:20px 16px 28px; }
 </style>
 </head>
@@ -96,6 +125,37 @@
     <p id="errLogin" class="info"></p>
   </div>
 
+  <nav class="tabs" id="tabs">
+    <button class="activa" data-v="pEscaner" onclick="vista('pEscaner')">Escanear</button>
+    <button data-v="pBuscar" onclick="vista('pBuscar')">Buscar</button>
+    <button data-v="pPanel" onclick="vista('pPanel')">Panel</button>
+  </nav>
+
+  <div id="pBuscar" class="card" style="display:none">
+    <h2>Búsqueda manual</h2>
+    <label for="texto">DNI, nombre o apellidos</label>
+    <input id="texto" placeholder="Ej.: 11111111A o García" onkeydown="if(event.key==='Enter')buscar()">
+    <button onclick="buscar()">Buscar</button>
+    <p id="infoBuscar" class="info"></p>
+    <div id="resBuscar"></div>
+  </div>
+
+  <div id="pPanel" class="card" style="display:none">
+    <h2>Panel del evento</h2>
+    <div class="barra"><i id="barra"></i></div>
+    <p class="info" id="pct" style="text-align:left;margin:0 0 12px"></p>
+    <div class="cifras">
+      <div class="cifra verde"><b id="nDentro">–</b><span>Han entrado</span></div>
+      <div class="cifra"><b id="nPend">–</b><span>Pendientes</span></div>
+      <div class="cifra roja"><b id="nDeneg">–</b><span>Denegados</span></div>
+      <div class="cifra"><b id="nRep">–</b><span>Intentos repetidos</span></div>
+    </div>
+    <h3>Últimos accesos</h3>
+    <ul class="lista" id="ultimos"></ul>
+    <p class="info" id="actualizado"></p>
+    <button class="sec" onclick="cargarPanel()">Actualizar</button>
+  </div>
+
   <div id="pEscaner" class="card" style="display:none">
     <div class="portero"><span>Portero: <b id="quien"></b></span><span>Apunta al código QR</span></div>
     <div id="lector"></div>
@@ -106,90 +166,176 @@
       <div class="detalle" id="rTexto"></div>
     </div>
     <button id="bSiguiente" onclick="siguiente()" style="display:none">Escanear siguiente</button>
-    <button class="sec" onclick="salir()">Cerrar sesión</button>
   </div>
+  <button class="sec" id="bSalir" onclick="salir()" style="display:none;margin-top:14px">Cerrar sesión</button>
 </main>
 <footer>Hospital Universitario del Vinalopó · Ribera<br>¡Felices fiestas!</footer>
 
 <script>
 const API = 'https://script.google.com/macros/s/AKfycbyBw7JPF4S69vDJW0Cxbx8WK8RcT23k0f7bfcVEKDW7kRridSGqJBwf992CHi65LDc/exec';
-let lector = null, ocupado = false;
+let lector = null, camara = false, ocupado = false, temporizador = null;
+const $ = id => document.getElementById(id);
 
 // Nieve
-(function(){ const n=document.getElementById('nieve');
+(function(){ const n=$('nieve');
   for(let i=0;i<22;i++){ const c=document.createElement('span'); c.className='copo'; c.textContent='❄';
     c.style.left=Math.random()*100+'vw'; c.style.fontSize=(8+Math.random()*12)+'px';
     c.style.animationDuration=(9+Math.random()*10)+'s'; c.style.animationDelay=(-Math.random()*18)+'s'; n.appendChild(c);} })();
 
 async function llamar(datos) {
+  datos.token = localStorage.getItem('token');
   const r = await fetch(API, { method:'POST', body:JSON.stringify(datos) });
-  return r.json();
+  const j = await r.json();
+  if (j.resultado === 'SESION') { alert(j.mensaje); salir(); throw new Error('sesion'); }
+  return j;
 }
 
 async function entrar() {
-  const u = document.getElementById('usuario').value, c = document.getElementById('clave').value;
-  document.getElementById('errLogin').textContent = 'Comprobando…';
+  const u = $('usuario').value, c = $('clave').value;
+  $('errLogin').textContent = 'Comprobando…';
   try {
     const r = await llamar({ accion:'login', usuario:u, clave:c });
-    if (!r.ok) { document.getElementById('errLogin').textContent = r.mensaje; return; }
+    if (!r.ok) { $('errLogin').textContent = r.mensaje; return; }
     localStorage.setItem('token', r.token); localStorage.setItem('usuario', r.usuario);
-    mostrarEscaner();
-  } catch (e) { document.getElementById('errLogin').textContent = 'Sin conexión. Inténtalo de nuevo.'; }
+    localStorage.setItem('rol', r.rol || 'PORTERO');
+    arrancar();
+  } catch (e) { $('errLogin').textContent = 'Sin conexión. Inténtalo de nuevo.'; }
 }
 
-function mostrarEscaner() {
-  document.getElementById('pLogin').style.display = 'none';
-  document.getElementById('pEscaner').style.display = 'block';
-  document.getElementById('quien').textContent = localStorage.getItem('usuario');
-  iniciarCamara();
+function esAdmin() { return localStorage.getItem('rol') === 'ADMIN'; }
+
+function arrancar() {
+  $('pLogin').style.display = 'none';
+  $('bSalir').style.display = 'block';
+  $('quien').textContent = localStorage.getItem('usuario') + (esAdmin() ? ' (admin)' : '');
+  $('tabs').style.display = esAdmin() ? 'flex' : 'none';
+  vista('pEscaner');
 }
 
+function vista(v) {
+  ['pEscaner','pBuscar','pPanel'].forEach(id => $(id).style.display = id === v ? 'block' : 'none');
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('activa', b.dataset.v === v));
+  clearInterval(temporizador);
+  if (v === 'pEscaner') { if (!ocupado) iniciarCamara(); }
+  else pararCamara();
+  if (v === 'pPanel') { cargarPanel(); temporizador = setInterval(cargarPanel, 20000); }
+  if (v === 'pBuscar') setTimeout(() => $('texto').focus(), 50);
+}
+
+// ----- Cámara y QR -----
 function iniciarCamara() {
-  document.getElementById('lector').style.display = 'block';
-  lector = new Html5Qrcode('lector');
+  if (camara) return;
+  $('lector').style.display = 'block';
+  lector = lector || new Html5Qrcode('lector');
+  camara = true;
   lector.start({ facingMode:'environment' }, { fps:10, qrbox:240 }, leido)
-    .catch(() => alert('No se pudo abrir la cámara. Revisa los permisos del navegador.'));
+    .catch(() => { camara = false; alert('No se pudo abrir la cámara. Revisa los permisos del navegador.'); });
+}
+
+async function pararCamara() {
+  if (!camara) return;
+  camara = false;
+  try { await lector.stop(); } catch (e) {}
+  $('lector').style.display = 'none';
 }
 
 async function leido(texto) {
   if (ocupado) return;
+  await comprobar(texto, 'QR');
+}
+
+async function comprobar(codigo, metodo) {
   ocupado = true;
-  await lector.stop();
-  document.getElementById('lector').style.display = 'none';
+  await pararCamara();
   pintar('aviso', '…', 'Comprobando…', '', '');
   try {
-    const r = await llamar({ accion:'validar', token:localStorage.getItem('token'), codigo:texto });
-    if (r.resultado === 'SESION') { alert(r.mensaje); salir(); return; }
-    if (r.resultado === 'PERMITIDO') pintar('ok', '✓', 'ACCESO PERMITIDO', r.nombre, '¡Bienvenido/a!');
+    const r = await llamar({ accion:'validar', codigo:codigo, metodo:metodo });
+    if (r.resultado === 'PERMITIDO') pintar('ok', '✓', 'ACCESO PERMITIDO', r.nombre, metodo === 'MANUAL' ? 'Acceso manual registrado.' : '¡Bienvenido/a!');
     else if (r.resultado === 'NO DE ALTA') pintar('ko', '✕', 'NO ESTÁ DE ALTA', r.nombre, r.mensaje);
     else if (r.resultado === 'YA USADA') pintar('aviso', '!', 'ENTRADA YA UTILIZADA', r.nombre, r.mensaje);
-    else pintar('ko', '✕', 'QR NO VÁLIDO', '', r.mensaje);
+    else if (r.resultado) pintar('ko', '✕', 'QR NO VÁLIDO', '', r.mensaje);
+    else pintar('aviso', '!', 'ERROR', '', r.mensaje || '');
     if (navigator.vibrate) navigator.vibrate(r.resultado === 'PERMITIDO' ? 80 : [120,60,120]);
-  } catch (e) { pintar('aviso', '!', 'SIN CONEXIÓN', '', 'No se pudo comprobar. Vuelve a escanear.'); }
-  document.getElementById('bSiguiente').style.display = 'block';
+  } catch (e) {
+    if (e.message === 'sesion') return;
+    pintar('aviso', '!', 'SIN CONEXIÓN', '', 'No se pudo comprobar. Vuelve a intentarlo.');
+  }
+  $('bSiguiente').style.display = 'block';
 }
 
 function pintar(clase, icono, titulo, nombre, texto) {
-  const d = document.getElementById('resultado');
+  const d = $('resultado');
   d.className = clase; d.style.display = 'block';
-  document.getElementById('rIcono').textContent = icono;
-  document.getElementById('rTitulo').textContent = titulo;
-  document.getElementById('rNombre').textContent = nombre || '';
-  document.getElementById('rTexto').textContent = texto || '';
+  $('rIcono').textContent = icono;
+  $('rTitulo').textContent = titulo;
+  $('rNombre').textContent = nombre || '';
+  $('rTexto').textContent = texto || '';
 }
 
 function siguiente() {
-  document.getElementById('resultado').style.display = 'none';
-  document.getElementById('bSiguiente').style.display = 'none';
-  ocupado = false; iniciarCamara();
+  $('resultado').style.display = 'none';
+  $('bSiguiente').style.display = 'none';
+  ocupado = false;
+  vista('pEscaner');
+}
+
+// ----- Admin: búsqueda manual -----
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+async function buscar() {
+  const t = $('texto').value.trim();
+  $('resBuscar').innerHTML = '';
+  $('infoBuscar').textContent = 'Buscando…';
+  try {
+    const r = await llamar({ accion:'buscar', texto:t });
+    if (!r.ok) { $('infoBuscar').textContent = r.mensaje; return; }
+    $('infoBuscar').textContent = r.lista.length ? r.lista.length + ' resultado(s)' : 'No hay ninguna entrada que coincida.';
+    $('resBuscar').innerHTML = r.lista.map(p => `
+      <div class="persona">
+        <b>${esc(p.nombre)}</b>
+        <div class="datos">DNI ${esc(p.dni)} · Venta ${esc(p.venta)}</div>
+        <span class="chip ${p.alta ? 'si' : 'no'}">${p.alta ? 'De alta' : 'No está de alta'}</span>
+        ${p.usada ? `<span class="chip usada">Ya entró · ${esc(p.usada)}</span>` : ''}
+        <button ${(!p.alta || p.usada) ? 'disabled' : ''} onclick="darAcceso('${esc(p.venta)}')">Dar acceso</button>
+      </div>`).join('');
+  } catch (e) { if (e.message !== 'sesion') $('infoBuscar').textContent = 'Sin conexión. Inténtalo de nuevo.'; }
+}
+
+function darAcceso(venta) {
+  $('resBuscar').innerHTML = ''; $('infoBuscar').textContent = ''; $('texto').value = '';
+  ocupado = true;
+  vista('pEscaner');
+  comprobar(venta, 'MANUAL');
+}
+
+// ----- Admin: panel -----
+const COLOR = { 'PERMITIDO':'var(--verde)', 'YA USADA':'var(--naranja)', 'NO DE ALTA':'var(--rojo)', 'NO VÁLIDO':'var(--rojo)' };
+const TEXTO = { 'PERMITIDO':'Permitido', 'YA USADA':'Ya usada', 'NO DE ALTA':'No de alta', 'NO VÁLIDO':'QR no válido' };
+
+async function cargarPanel() {
+  try {
+    const r = await llamar({ accion:'panel' });
+    if (!r.ok) { $('actualizado').textContent = r.mensaje; return; }
+    $('nDentro').textContent = r.dentro; $('nPend').textContent = r.pendientes;
+    $('nDeneg').textContent = r.denegados; $('nRep').textContent = r.repetidos;
+    const pct = r.total ? Math.round(r.dentro * 100 / r.total) : 0;
+    $('barra').style.width = pct + '%';
+    $('pct').textContent = `${r.dentro} de ${r.total} entradas (${pct} %)`;
+    $('ultimos').innerHTML = r.ultimos.length ? r.ultimos.map(u => `
+      <li><span class="punto" style="background:${COLOR[u.resultado] || '#999'}"></span>
+        <span class="quien"><b>${esc(u.nombre || '—')}</b><small>${TEXTO[u.resultado] || esc(u.resultado)} · ${esc(u.usuario)}${u.metodo === 'MANUAL' ? ' · manual' : ''}</small></span>
+        <span class="h">${esc(u.hora)}</span></li>`).join('') : '<li><small>Todavía no hay lecturas.</small></li>';
+    $('actualizado').textContent = 'Actualizado a las ' + new Date().toLocaleTimeString('es-ES', {hour:'2-digit', minute:'2-digit'}) + ' · se refresca solo cada 20 s';
+  } catch (e) { if (e.message !== 'sesion') $('actualizado').textContent = 'Sin conexión.'; }
 }
 
 function salir() {
-  if (lector) lector.stop().catch(() => {});
+  clearInterval(temporizador);
+  if (lector && camara) lector.stop().catch(() => {});
   localStorage.clear(); location.reload();
 }
 
-if (localStorage.getItem('token')) mostrarEscaner();
+if (localStorage.getItem('token')) arrancar();
 </script>
 </body>
 </html>
