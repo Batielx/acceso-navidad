@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control de acceso · Navidad</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  :root { --granate:#7A1E2C; --rojo:#C8102E; --claro:#F7EFF0; }
+  * { box-sizing:border-box; font-family:Arial, Helvetica, sans-serif; }
+  body { margin:0; background:var(--claro); color:#222; }
+  header { background:var(--granate); color:#fff; padding:12px 16px; display:flex; align-items:center; gap:12px; }
+  header img { height:40px; background:#fff; border-radius:6px; padding:3px; }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  main { max-width:480px; margin:auto; padding:16px; }
+  .card { background:#fff; border-radius:12px; padding:20px; box-shadow:0 2px 8px rgba(0,0,0,.1); }
+  input { width:100%; padding:14px; margin:8px 0; font-size:16px; border:1px solid #ccc; border-radius:8px; }
+  button { width:100%; padding:14px; font-size:17px; border:0; border-radius:8px; background:var(--rojo); color:#fff; margin-top:8px; }
+  button.sec { background:#888; }
+  #lector { width:100%; margin-top:12px; }
+  #resultado { display:none; margin-top:16px; padding:24px; border-radius:12px; color:#fff; text-align:center; }
+  #resultado h2 { margin:0 0 8px; font-size:26px; }
+  .ok { background:#1E8E3E; } .ko { background:var(--rojo); } .aviso { background:#E37400; }
+  .info { font-size:14px; color:#666; margin-top:8px; text-align:center; }
+  footer { text-align:center; font-size:12px; color:#777; padding:16px; }
+</style>
+</head>
+<body>
+<header>
+  <img src="logo-vinalopo.png" alt="Hospital del Vinalopó" onerror="this.style.display='none'">
+  <h1>Evento de Navidad · Control de acceso</h1>
+  <img src="logo-ribera.png" alt="Ribera" onerror="this.style.display='none'">
+</header>
+<main>
+  <div id="pLogin" class="card">
+    <h2>Iniciar sesión</h2>
+    <input id="usuario" placeholder="Usuario" autocapitalize="off">
+    <input id="clave" type="password" placeholder="Contraseña">
+    <button onclick="entrar()">Entrar</button>
+    <p id="errLogin" class="info"></p>
+  </div>
+  <div id="pEscaner" class="card" style="display:none">
+    <p>Portero: <b id="quien"></b></p>
+    <div id="lector"></div>
+    <div id="resultado"><h2 id="rTitulo"></h2><div id="rTexto"></div></div>
+    <button id="bSiguiente" onclick="siguiente()" style="display:none">Escanear siguiente</button>
+    <button class="sec" onclick="salir()">Cerrar sesión</button>
+  </div>
+</main>
+<footer>Hospital Universitario del Vinalopó · Ribera</footer>
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbyBw7JPF4S69vDJW0Cxbx8WK8RcT23k0f7bfcVEKDW7kRridSGqJBwf992CHi65LDc/exec';
+let lector = null, ocupado = false;
+
+async function llamar(datos) {
+  const r = await fetch(API, { method:'POST', body:JSON.stringify(datos) });
+  return r.json();
+}
+
+async function entrar() {
+  const u = document.getElementById('usuario').value, c = document.getElementById('clave').value;
+  document.getElementById('errLogin').textContent = 'Comprobando…';
+  try {
+    const r = await llamar({ accion:'login', usuario:u, clave:c });
+    if (!r.ok) { document.getElementById('errLogin').textContent = r.mensaje; return; }
+    localStorage.setItem('token', r.token); localStorage.setItem('usuario', r.usuario);
+    mostrarEscaner();
+  } catch (e) { document.getElementById('errLogin').textContent = 'Sin conexión. Inténtalo de nuevo.'; }
+}
+
+function mostrarEscaner() {
+  document.getElementById('pLogin').style.display = 'none';
+  document.getElementById('pEscaner').style.display = 'block';
+  document.getElementById('quien').textContent = localStorage.getItem('usuario');
+  iniciarCamara();
+}
+
+function iniciarCamara() {
+  lector = new Html5Qrcode('lector');
+  lector.start({ facingMode:'environment' }, { fps:10, qrbox:250 }, leido)
+    .catch(() => alert('No se pudo abrir la cámara. Revisa los permisos del navegador.'));
+}
+
+async function leido(texto) {
+  if (ocupado) return;
+  ocupado = true;
+  await lector.stop();
+  pintar('aviso', 'Comprobando…', '');
+  try {
+    const r = await llamar({ accion:'validar', token:localStorage.getItem('token'), codigo:texto });
+    if (r.resultado === 'SESION') { alert(r.mensaje); salir(); return; }
+    if (r.resultado === 'PERMITIDO') pintar('ok', 'ACCESO PERMITIDO', r.nombre);
+    else if (r.resultado === 'NO DE ALTA') pintar('ko', 'NO ESTÁ DE ALTA', r.nombre + '<br>' + r.mensaje);
+    else if (r.resultado === 'YA USADA') pintar('aviso', 'ENTRADA YA UTILIZADA', r.nombre + '<br>' + r.mensaje);
+    else pintar('ko', 'QR NO VÁLIDO', r.mensaje);
+  } catch (e) { pintar('aviso', 'SIN CONEXIÓN', 'No se pudo comprobar. Vuelve a escanear.'); }
+  document.getElementById('bSiguiente').style.display = 'block';
+}
+
+function pintar(clase, titulo, texto) {
+  const d = document.getElementById('resultado');
+  d.className = clase; d.style.display = 'block';
+  document.getElementById('rTitulo').textContent = titulo;
+  document.getElementById('rTexto').innerHTML = texto;
+}
+
+function siguiente() {
+  document.getElementById('resultado').style.display = 'none';
+  document.getElementById('bSiguiente').style.display = 'none';
+  ocupado = false; iniciarCamara();
+}
+
+function salir() {
+  if (lector) lector.stop().catch(() => {});
+  localStorage.clear(); location.reload();
+}
+
+if (localStorage.getItem('token')) mostrarEscaner();
+</script>
+</body>
+</html>
