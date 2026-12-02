@@ -65,9 +65,20 @@
   #resultado .dni { display:inline-block; margin-top:10px; background:#fff; color:var(--texto); border-radius:10px;
                     padding:8px 14px; font-size:13px; font-weight:600; }
   #resultado .dni b { display:block; font-size:24px; font-weight:800; letter-spacing:.06em; }
+  .vip { display:none; margin:16px auto 4px; max-width:320px; border-radius:14px; padding:16px 14px 18px;
+         background:linear-gradient(160deg,#3a0d16,var(--granate-osc)); border:2px solid var(--oro); color:#fff;
+         box-shadow:0 0 0 4px rgba(226,182,90,.25); animation:brillo 1.6s ease-in-out infinite alternate; }
+  .vip .tit { color:var(--oro); font-size:19px; font-weight:800; letter-spacing:.06em; white-space:nowrap; }
+  .vip svg { width:96px; height:110px; display:block; margin:8px auto; }
+  .vip .msg { font-size:19px; font-weight:800; line-height:1.25; }
+  @keyframes brillo { from { box-shadow:0 0 0 3px rgba(226,182,90,.2); } to { box-shadow:0 0 18px 6px rgba(226,182,90,.55); } }
+  @media (prefers-reduced-motion: reduce) { .vip { animation:none; } }
   #bLinterna { display:none; margin:10px 0 0; background:#fff; color:var(--granate); border:1px solid #DCCFD1; font-weight:600; }
   #bLinterna.on { background:var(--oro); color:#3a2a00; border-color:var(--oro); }
   #resultado .detalle { font-size:15px; margin-top:6px; opacity:.95; }
+  #resultado.elegir { background:var(--granate); }
+  #resultado.elegir h2 { font-size:20px; }
+  #rElegir .persona { background:#fff; color:var(--texto); text-align:left; }
   .ok { background:var(--verde); } .ko { background:var(--rojo); } .aviso { background:var(--naranja); }
   /* Pestañas del administrador */
   .tabs { display:none; gap:6px; background:#fff; border-radius:12px; padding:5px; margin-bottom:14px;
@@ -170,7 +181,24 @@
       <h2 id="rTitulo"></h2>
       <div class="nombre" id="rNombre"></div>
       <div class="dni" id="rDni" style="display:none">Comprueba el DNI<b id="rDniNum"></b></div>
+      <div class="vip" id="rVip">
+        <div class="tit">★ ASISTENTE VIP ★</div>
+        <svg viewBox="0 0 100 115" aria-hidden="true">
+          <!-- copa de licor -->
+          <path d="M22 18 H78 Q78 52 54 60 V92 H66 Q70 92 70 97 H30 Q30 92 34 92 H46 V60 Q22 52 22 18 Z" fill="none" stroke="#F3E3B8" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M25.5 30 H74.5 Q72 50 52 56 Q48 56.5 46 55.5 Q28 50 25.5 30 Z" fill="#E2B65A"/>
+          <ellipse cx="50" cy="30" rx="24.5" ry="3" fill="#F3D78C"/>
+          <circle cx="42" cy="40" r="1.6" fill="#FFF3CF"/><circle cx="55" cy="45" r="1.2" fill="#FFF3CF"/><circle cx="60" cy="37" r="1.4" fill="#FFF3CF"/>
+          <path d="M33 22 Q31 34 36 46" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2.5" stroke-linecap="round"/>
+          <!-- destellos -->
+          <path d="M86 8 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2 z" fill="#E2B65A"/>
+          <path d="M12 44 l1.5 3.5 3.5 1.5 -3.5 1.5 -1.5 3.5 -1.5 -3.5 -3.5 -1.5 3.5 -1.5 z" fill="#E2B65A"/>
+          <path d="M88 60 l1.2 2.8 2.8 1.2 -2.8 1.2 -1.2 2.8 -1.2 -2.8 -2.8 -1.2 2.8 -1.2 z" fill="#F3E3B8"/>
+        </svg>
+        <div class="msg" id="rVipMsg"></div>
+      </div>
       <div class="detalle" id="rTexto"></div>
+      <div id="rElegir"></div>
     </div>
     <button id="bSiguiente" onclick="siguiente()" style="display:none">Escanear siguiente</button>
   </div>
@@ -331,18 +359,22 @@ async function leido(texto) {
   await comprobar(texto, 'QR');
 }
 
-async function comprobar(codigo, metodo) {
+async function comprobar(codigo, metodo, dni) {
   ocupado = true;
   await pararCamara();
   pintar('aviso', '…', 'Comprobando…', '', '');
   try {
-    const r = await llamar({ accion:'validar', codigo:codigo, metodo:metodo });
+    const r = await llamar({ accion:'validar', codigo:codigo, metodo:metodo, dni:dni || '' });
+    if (r.resultado === 'ELEGIR') { elegirPersona(r, metodo); return; }
     if (r.resultado === 'PERMITIDO') pintar('ok', '✓', 'ACCESO PERMITIDO', r.nombre, metodo === 'MANUAL' ? 'Acceso manual registrado.' : '¡Bienvenido/a!', r.dni);
     else if (r.resultado === 'NO DE ALTA') pintar('ko', '✕', 'NO ESTÁ DE ALTA', r.nombre, r.mensaje, r.dni);
     else if (r.resultado === 'YA USADA') pintar('aviso', '!', 'ENTRADA YA UTILIZADA', r.nombre, r.mensaje, r.dni);
     else if (r.resultado) pintar('ko', '✕', 'QR NO VÁLIDO', '', r.mensaje);
     else pintar('aviso', '!', 'ERROR', '', r.mensaje || '');
-    if (r.resultado) avisar(r.resultado);
+    $('rVip').style.display = r.vip ? 'block' : 'none';
+    $('rVipMsg').textContent = r.vip || '';
+    if (r.vip) pitido(3, 1318); else if (r.resultado) avisar(r.resultado);
+    if (r.vip && navigator.vibrate) navigator.vibrate([80,60,80,60,200]);
   } catch (e) {
     if (e.message === 'sesion') return;
     pintar('aviso', '!', 'SIN CONEXIÓN', '', 'No se pudo comprobar. Vuelve a intentarlo.');
@@ -359,10 +391,30 @@ function pintar(clase, icono, titulo, nombre, texto, dni) {
   $('rNombre').textContent = nombre || '';
   $('rDni').style.display = dni ? 'inline-block' : 'none';
   $('rDniNum').textContent = dni || '';
+  $('rVip').style.display = 'none';
+  $('rElegir').innerHTML = '';
   $('rTexto').textContent = texto || '';
 }
 
+// Pedido con varias entradas: el portero mira el DNI y elige quién entra
+function elegirPersona(r, metodo) {
+  pintar('elegir', '?', 'VARIAS ENTRADAS EN ESTE PEDIDO', '', r.mensaje);
+  window._pedido = { codigo: r.codigo, metodo: metodo };
+  $('rElegir').innerHTML = r.personas.map((p, i) => `
+    <div class="persona">
+      <b>${esc(p.nombre)}</b>
+      <div class="datos">DNI <strong>${esc(p.dni)}</strong></div>
+      <span class="chip ${p.alta ? 'si' : 'no'}">${p.alta ? 'De alta' : 'No está de alta'}</span>
+      ${p.usada ? `<span class="chip usada">Ya entró · ${esc(p.usada)}</span>` : ''}
+      <button onclick="comprobar(window._pedido.codigo, window._pedido.metodo, '${esc(p.dni)}')">Entra esta persona</button>
+    </div>`).join('');
+  pitido(1, 660); if (navigator.vibrate) navigator.vibrate(60);
+  $('bSiguiente').textContent = 'Cancelar y escanear otro';
+  $('bSiguiente').style.display = 'block';
+}
+
 function siguiente() {
+  $('bSiguiente').textContent = 'Escanear siguiente';
   $('resultado').style.display = 'none';
   $('bSiguiente').style.display = 'none';
   ocupado = false;
@@ -386,16 +438,16 @@ async function buscar() {
         <div class="datos">DNI ${esc(p.dni)} · Venta ${esc(p.venta)}</div>
         <span class="chip ${p.alta ? 'si' : 'no'}">${p.alta ? 'De alta' : 'No está de alta'}</span>
         ${p.usada ? `<span class="chip usada">Ya entró · ${esc(p.usada)}</span>` : ''}
-        <button ${(!p.alta || p.usada) ? 'disabled' : ''} onclick="darAcceso('${esc(p.venta)}')">Dar acceso</button>
+        <button ${(!p.alta || p.usada) ? 'disabled' : ''} onclick="darAcceso('${esc(p.venta)}', '${esc(p.dni)}')">Dar acceso</button>
       </div>`).join('');
   } catch (e) { if (e.message !== 'sesion') $('infoBuscar').textContent = 'Sin conexión. Inténtalo de nuevo.'; }
 }
 
-function darAcceso(venta) {
+function darAcceso(venta, dni) {
   $('resBuscar').innerHTML = ''; $('infoBuscar').textContent = ''; $('texto').value = '';
   ocupado = true;
   vista('pEscaner');
-  comprobar(venta, 'MANUAL');
+  comprobar(venta, 'MANUAL', dni);
 }
 
 // ----- Admin: panel -----
